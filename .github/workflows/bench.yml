@@ -39,8 +39,9 @@ jobs:
         if: inputs.arm == 'blinkvm'
         run: |
           T=$(curl -sf -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
-          IT=$(curl -sf -m 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/instance-type || echo unknown)
-          echo "BENCH itype=$IT ws_fs=$(df -T "$GITHUB_WORKSPACE" | awk 'NR==2{print $2}') docker_fs=$(df -T /var/lib/docker 2>/dev/null | awk 'NR==2{print $2}') tmp_fs=$(df -T /tmp | awk 'NR==2{print $2}')"
+          md() { curl -sf -m 2 -H "X-aws-ec2-metadata-token: $T" "http://169.254.169.254/latest/meta-data/$1" || echo unknown; }
+          IT=$(md instance-type); AZ=$(md placement/availability-zone); AMI=$(md ami-id); LC=$(md instance-life-cycle)
+          echo "BENCH itype=$IT az=$AZ ami=$AMI lifecycle=$LC ws_fs=$(df -T "$GITHUB_WORKSPACE" | awk 'NR==2{print $2}') docker_fs=$(df -T /var/lib/docker 2>/dev/null | awk 'NR==2{print $2}') tmp_fs=$(df -T /tmp | awk 'NR==2{print $2}')"
           findmnt -no TARGET,FSTYPE,SIZE -t tmpfs,zram,ext4,xfs | head -20
       - name: Cache restore (2 GiB)
         id: blob
