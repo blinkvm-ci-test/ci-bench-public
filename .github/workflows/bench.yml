@@ -55,12 +55,17 @@ jobs:
           key: bench-blob-v1-${{ inputs.arm }}
       - name: Rust toolchain
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy --no-self-update
           rustup default "$RUST_VERSION"
           cargo --version
+      - name: Lint
+        working-directory: workload
+        run: cargo clippy --locked --workspace --all-targets
       - name: Build and test
         working-directory: workload
-        run: cargo test --release --locked --workspace
+        run: |
+          cargo test --locked --workspace
+          cargo test --release --locked --workspace --features pcre2
       - name: Docker build
         run: |
           docker build -f docker/Dockerfile -t ci-bench/rg:${{ github.run_id }} workload
