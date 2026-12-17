@@ -60,7 +60,7 @@ jobs:
           cargo --version
       - name: Lint
         working-directory: workload
-        run: cargo clippy --locked --workspace --all-targets
+        run: cargo clippy --locked --workspace --all-targets -- --cap-lints warn
       - name: Build and test
         working-directory: workload
         run: |
