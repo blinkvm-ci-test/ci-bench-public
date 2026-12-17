@@ -1,0 +1,44 @@
+name: burst
+run-name: burst ${{ inputs.arm }} ${{ inputs.size }}cpu ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      arm:
+        description: Runner arm
+        type: choice
+        options: [blinkvm, blacksmith, github]
+        required: true
+      size:
+        description: vCPUs (4 or 8)
+        type: choice
+        options: ['4', '8']
+        default: '4'
+      tag:
+        description: Driver tag
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  burst:
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    runs-on: ${{ inputs.arm == 'blinkvm' && fromJSON(format('["self-hosted","ondemand","linux-x64-{0}cpu"]', inputs.size || '4')) || (inputs.arm == 'blacksmith' && format('blacksmith-{0}vcpu-ubuntu-2404', inputs.size || '4') || 'ubuntu-latest') }}
+    timeout-minutes: 20
+    steps:
+      - name: Machine
+        run: |
+          echo "BENCH arm=${{ inputs.arm }} i=${{ matrix.i }} runner=$RUNNER_NAME nproc=$(nproc) mem_mib=$(free -m | awk '/Mem:/{print $2}')"
+          echo "BENCH cpu=$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1)"
+      - name: Runner identity (BlinkVM only)
+        if: inputs.arm == 'blinkvm'
+        run: |
+          T=$(curl -sf -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
+          md() { curl -sf -m 2 -H "X-aws-ec2-metadata-token: $T" "http://169.254.169.254/latest/meta-data/$1" || echo unknown; }
+          IT=$(md instance-type); AZ=$(md placement/availability-zone); AMI=$(md ami-id); LC=$(md instance-life-cycle)
+          echo "BENCH itype=$IT az=$AZ ami=$AMI lifecycle=$LC ws_fs=$(df -T "$GITHUB_WORKSPACE" | awk 'NR==2{print $2}')"
+      - name: Short work
+        run: sleep 5
