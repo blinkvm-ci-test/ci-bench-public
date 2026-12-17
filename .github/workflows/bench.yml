@@ -1,5 +1,5 @@
 name: bench
-run-name: bench ${{ inputs.arm }} ${{ inputs.tag }}
+run-name: bench ${{ inputs.arm }} ${{ inputs.size }}cpu ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -12,11 +12,16 @@ on:
         description: Driver round tag
         type: string
         default: ''
+      size:
+        description: vCPUs (4 or 8)
+        type: choice
+        options: ['4', '8']
+        default: '4'
 permissions:
   contents: read
 jobs:
   bench:
-    runs-on: ${{ inputs.arm == 'blinkvm' && fromJSON('["self-hosted","ondemand","linux-x64-4cpu"]') || (inputs.arm == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest') }}
+    runs-on: ${{ inputs.arm == 'blinkvm' && fromJSON(format('["self-hosted","ondemand","linux-x64-{0}cpu"]', inputs.size || '4')) || (inputs.arm == 'blacksmith' && format('blacksmith-{0}vcpu-ubuntu-2404', inputs.size || '4') || 'ubuntu-latest') }}
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: never
@@ -30,6 +35,13 @@ jobs:
           echo "BENCH arm=${{ inputs.arm }} tag=${{ inputs.tag }} runner=$RUNNER_NAME nproc=$(nproc) mem_mib=$(free -m | awk '/Mem:/{print $2}') os=$(. /etc/os-release; echo "$ID-$VERSION_ID")"
           echo "BENCH cpu=$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1)"
           echo "BENCH disk=$(df -h "$GITHUB_WORKSPACE" | awk 'NR==2{print $2" "$4}')"
+      - name: Runner identity (BlinkVM only)
+        if: inputs.arm == 'blinkvm'
+        run: |
+          T=$(curl -sf -m 2 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
+          IT=$(curl -sf -m 2 -H "X-aws-ec2-metadata-token: $T" http://169.254.169.254/latest/meta-data/instance-type || echo unknown)
+          echo "BENCH itype=$IT ws_fs=$(df -T "$GITHUB_WORKSPACE" | awk 'NR==2{print $2}') docker_fs=$(df -T /var/lib/docker 2>/dev/null | awk 'NR==2{print $2}') tmp_fs=$(df -T /tmp | awk 'NR==2{print $2}')"
+          findmnt -no TARGET,FSTYPE,SIZE -t tmpfs,zram,ext4,xfs | head -20
       - name: Cache restore (2 GiB)
         id: blob
         uses: actions/cache/restore@v4
