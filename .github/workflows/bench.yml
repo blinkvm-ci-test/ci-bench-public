@@ -1,0 +1,67 @@
+name: bench
+run-name: bench ${{ inputs.arm }} ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      arm:
+        description: Runner arm
+        type: choice
+        options: [blinkvm, blacksmith, github]
+        required: true
+      tag:
+        description: Driver round tag
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ${{ inputs.arm == 'blinkvm' && fromJSON('["self-hosted","ondemand","linux-x64-4cpu"]') || (inputs.arm == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-latest') }}
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+      RUST_VERSION: 1.85.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Machine
+        run: |
+          echo "BENCH arm=${{ inputs.arm }} tag=${{ inputs.tag }} runner=$RUNNER_NAME nproc=$(nproc) mem_mib=$(free -m | awk '/Mem:/{print $2}') os=$(. /etc/os-release; echo "$ID-$VERSION_ID")"
+          echo "BENCH cpu=$(lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1)"
+          echo "BENCH disk=$(df -h "$GITHUB_WORKSPACE" | awk 'NR==2{print $2" "$4}')"
+      - name: Cache restore (2 GiB)
+        id: blob
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/bench-blob
+          key: bench-blob-v1-${{ inputs.arm }}
+      - name: Cache verify
+        if: steps.blob.outputs.cache-hit == 'true'
+        run: |
+          test "$(stat -c %s ~/bench-blob/blob.bin)" = 2147483648
+          echo "BENCH cache_hit=true"
+      - name: Cache seed (first run only)
+        if: steps.blob.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/bench-blob
+          head -c 2147483648 /dev/urandom > ~/bench-blob/blob.bin
+          echo "BENCH cache_hit=false"
+      - name: Cache save (first run only)
+        if: steps.blob.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/bench-blob
+          key: bench-blob-v1-${{ inputs.arm }}
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+          cargo --version
+      - name: Build and test
+        working-directory: workload
+        run: cargo test --release --locked --workspace
+      - name: Docker build
+        run: |
+          docker build -f docker/Dockerfile -t ci-bench/rg:${{ github.run_id }} workload
+          docker run --rm ci-bench/rg:${{ github.run_id }} --version
